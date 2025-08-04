@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Optimized Video Duration Export</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <style>
+    body { font-family: Arial, sans-serif; padding: 20px; }
+    #status { font-weight: bold; margin-top: 10px; color: green; }
+    #progress { margin: 10px 0; }
+  </style>
+</head>
+<body>
+  <h2>Optimized Video Duration Export</h2>
+  <input type="file" id="folderInput" webkitdirectory multiple />
+  <button id="downloadBtn" disabled>Download Excel</button>
+  <div id="status"></div>
+  <div id="progress"></div>
+ 
+  <script>
+    const folderInput = document.getElementById("folderInput");
+    const downloadBtn = document.getElementById("downloadBtn");
+    const statusDiv = document.getElementById("status");
+    const progressDiv = document.getElementById("progress");
+    let videoData = [];
+ 
+    function formatTime(seconds) {
+      const h = Math.floor(seconds / 3600);
+      const m = Math.floor((seconds % 3600) / 60);
+      const s = Math.floor(seconds % 60);
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+ 
+    folderInput.addEventListener("change", async () => {
+      const files = Array.from(folderInput.files).filter(f => f.type.startsWith("video/"));
+      videoData = [];
+      downloadBtn.disabled = true;
+      statusDiv.textContent = "Loading durations... Please wait.";
+      progressDiv.textContent = "";
+ 
+      const maxConcurrent = 5;
+      let index = 0;
+ 
+      async function loadMetadata(file) {
+        return new Promise((resolve) => {
+          const video = document.createElement("video");
+          video.preload = "metadata";
+          video.src = URL.createObjectURL(file);
+          video.onloadedmetadata = () => {
+            URL.revokeObjectURL(video.src);
+            const duration = formatTime(video.duration);
+            resolve({ File: file.name, Duration: duration });
+          };
+          video.onerror = () => {
+            resolve({ File: file.name, Duration: "Error" });
+          };
+        });
+      }
+ 
+      async function processBatch(batchFiles) {
+        const results = await Promise.all(batchFiles.map(loadMetadata));
+        videoData.push(...results);
+        progressDiv.textContent = `Processed ${videoData.length} of ${files.length}`;
+      }
+ 
+      while (index < files.length) {
+        const batch = files.slice(index, index + maxConcurrent);
+        await processBatch(batch);
+        index += maxConcurrent;
+      }
+ 
+      statusDiv.textContent = "All videos loaded. Ready to download.";
+      downloadBtn.disabled = false;
+    });
+ 
+    downloadBtn.addEventListener("click", () => {
+      if (!videoData.length) return;
+ 
+      const worksheet = XLSX.utils.json_to_sheet(videoData);
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, "Durations");
+      XLSX.writeFile(workbook, "video_durations.xlsx");
+    });
+  </script>
+</body>
+</html>
